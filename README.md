@@ -61,6 +61,19 @@ Use the pretrained decoder to generate adversarial images:
 ./scripts/generate_adv_img.sh
 ```
 
+```bash
+python generate_adv_img.py \
+      --model_name "ViT-B/32" \
+      --decoder_path "checkpoints/coco_cos.pt" \
+      --clean_image_path "/home/Dataset/Image_Classification/ILSVRC2012/val_jpg" \
+      --target_caption "json/coco_caption_target.json" \
+      --target_image_path "/home/yichenyu/Dataset/COCO" \
+      --batch_size 25 \
+      --device "cuda:0" \
+      --output_path "outputs" \
+      --adv_imgs "anyattack" \
+      --dataset "coco_caption"
+```
 Ensure that datasets from Step 1 are stored under the `DATASET_BASE_PATH` directory, and set `PROJECT_PATH` to the current project directory.
 
 ### Step 5: Evaluation
@@ -90,6 +103,9 @@ To run the demo:
 python demo.py --decoder_path path/to/decoder.pth --clean_image_path path/to/clean_image.jpg --target_image_path path/to/target_image.jpg --output_path output.png
 ```
 
+```bash
+python demo.py --decoder_path "checkpoints/coco_cos.pt" --clean_image_path "/home/Dataset/Image_Classification/ILSVRC2012/val/n02091467/ILSVRC2012_val_00002328.JPEG" --target_image_path "/home/yichenyu/Dataset/COCO/val2014/COCO_val2014_000000391895.jpg" --output_path output.png
+```
 For more options and details, please refer to the `demo.py` file.
 
 ## Citation

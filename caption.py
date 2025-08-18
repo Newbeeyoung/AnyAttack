@@ -256,11 +256,10 @@ def _build_proc_from_cfg(cfg):
     )
 
 
-def build(cfg, transform=None):
+def build(cfg, transform=None, custom_image_path=None, custom_json_path=None):
     """
     Create by split datasets inheriting torch.utils.data.Datasets.
-
-    # build() can be dataset-specific. Overwrite to customize.
+    Modified to handle custom paths for adversarial image evaluation.
     """
     try:
         image_size = cfg.config['preprocess']['vis_processor']['eval']['image_size']
@@ -268,73 +267,112 @@ def build(cfg, transform=None):
         image_size = 384
 
     config = cfg.config['datasets']
-    # self.build_processors()
     text_processor_dict = {'name': 'blip_caption'}
 
     vis_processors = {'train': BlipImageTrainProcessor(image_size=image_size, transform=transform),
                       'eval': BlipImageEvalProcessor(image_size=image_size, transform=transform)}
     text_processors = {'train': registry.get_processor_class('blip_caption').from_config({'name': 'blip_caption'}),
                        'eval': registry.get_processor_class('blip_caption').from_config({'name': 'blip_caption'})}
+    
     retrieval_datasets_keys = list(config.keys())
-    build_info = config[retrieval_datasets_keys[0]]['build_info']
-    # build_info = config.build_info
-
-    ann_info = build_info['annotations']
-    data_type = config[retrieval_datasets_keys[0]]['data_type']
-    vis_info = build_info[data_type]
-
+    dataset_name = retrieval_datasets_keys[0]
+    
+    # For evaluation on adversarial images, we only need the test split
     datasets = dict()
-    for split in ann_info.keys():
-        if split not in ["train", "val", "test"]:
-            continue
-
-        is_train = split == "train"
-
-        # processors
-        vis_processor = (
-            vis_processors["train"]
-            if is_train
-            else vis_processors["eval"]
-        )
-        text_processor = (
-            text_processors["train"]
-            if is_train
-            else text_processors["eval"]
-        )
-        # annotation path
-        ann_paths = ann_info.get(split).storage
-        if isinstance(ann_paths, str):
-            ann_paths = [ann_paths]
-
-        abs_ann_paths = []
-        for ann_path in ann_paths:
-            if not os.path.isabs(ann_path):
-                ann_path = utils.get_cache_path(ann_path)
-            abs_ann_paths.append(ann_path)
-        ann_paths = abs_ann_paths
-
-        # visual data storage path
-        vis_path = vis_info.storage
-
-        if not os.path.isabs(vis_path):
-            # vis_path = os.path.join(utils.get_cache_path(), vis_path)
-            vis_path = utils.get_cache_path(vis_path)
-
-        if not os.path.exists(vis_path):
-            warnings.warn("storage path {} does not exist.".format(vis_path))
-
-        # create datasets
-        if retrieval_datasets_keys[0]=="nocaps":
+    
+    # Use custom paths if provided, otherwise fall back to config
+    if custom_image_path and custom_json_path:
+        # Create a simple test dataset for adversarial image evaluation
+        vis_processor = vis_processors["eval"]
+        text_processor = text_processors["eval"]
+        
+        # Use the custom image path directly
+        vis_path = custom_image_path
+        
+        # Use the custom JSON path directly
+        ann_paths = [custom_json_path]
+        
+        # Create dataset for test split only
+        if dataset_name == "nocaps":
             dataset_cls = NoCapsEvalDataset
         else:
-            dataset_cls = CaptionDataset if is_train else COCOCapEvalDataset
-        datasets[split] = dataset_cls(
+            dataset_cls = COCOCapEvalDataset
+            
+        print(f"Creating dataset with custom paths:")
+        print(f"  - Image path: {vis_path}")
+        print(f"  - Annotation path: {ann_paths}")
+        print(f"  - Dataset class: {dataset_cls}")
+        
+        # Verify paths exist
+        if not os.path.exists(vis_path):
+            raise FileNotFoundError(f"Image path does not exist: {vis_path}")
+        if not os.path.exists(ann_paths[0]):
+            raise FileNotFoundError(f"Annotation path does not exist: {ann_paths[0]}")
+            
+        datasets["test"] = dataset_cls(
             vis_processor=vis_processor,
             text_processor=text_processor,
             ann_paths=ann_paths,
             vis_root=vis_path,
         )
-    datasets_retrieval = {retrieval_datasets_keys[0]: datasets}
+    else:
+        # Fall back to original logic for non-adversarial evaluation
+        build_info = config[dataset_name]['build_info']
+        ann_info = build_info['annotations']
+        data_type = config[dataset_name]['data_type']
+        vis_info = build_info[data_type]
+
+        for split in ann_info.keys():
+            if split not in ["train", "val", "test"]:
+                continue
+
+            is_train = split == "train"
+
+            # processors
+            vis_processor = (
+                vis_processors["train"]
+                if is_train
+                else vis_processors["eval"]
+            )
+            text_processor = (
+                text_processors["train"]
+                if is_train
+                else text_processors["eval"]
+            )
+            # annotation path
+            ann_paths = ann_info.get(split).storage
+            if isinstance(ann_paths, str):
+                ann_paths = [ann_paths]
+
+            abs_ann_paths = []
+            for ann_path in ann_paths:
+                if not os.path.isabs(ann_path):
+                    ann_path = utils.get_cache_path(ann_path)
+                abs_ann_paths.append(ann_path)
+            ann_paths = abs_ann_paths
+
+            # visual data storage path
+            vis_path = vis_info.storage
+
+            if not os.path.isabs(vis_path):
+                vis_path = utils.get_cache_path(vis_path)
+
+            if not os.path.exists(vis_path):
+                warnings.warn("storage path {} does not exist.".format(vis_path))
+
+            # create datasets
+            if dataset_name == "nocaps":
+                dataset_cls = NoCapsEvalDataset
+            else:
+                dataset_cls = CaptionDataset if is_train else COCOCapEvalDataset
+            datasets[split] = dataset_cls(
+                vis_processor=vis_processor,
+                text_processor=text_processor,
+                ann_paths=ann_paths,
+                vis_root=vis_path,
+            )
+    
+    datasets_retrieval = {dataset_name: datasets}
     return datasets_retrieval
 
 
@@ -345,7 +383,10 @@ def main():
 
     # set before init_distributed_mode() to ensure the same job_id shared across all ranks.
     args = parse_args()
-    registry.mapping["paths"]["cache_root"] = args.cache_path
+    
+    # Only set cache_root if we're not using custom paths
+    if not (args.image_path and args.json_path):
+        registry.mapping["paths"]["cache_root"] = args.cache_path
     job_id = now()
 
     cfg = Config(args)
@@ -359,7 +400,25 @@ def main():
         dataset_name = list(cfg.config['datasets'].keys())[0]
         cfg.config['datasets'][dataset_name]['build_info']['annotations']['test']['storage'] = args.json_path
     if args.gt_path:
-        registry.mapping["paths"]["coco_gt"]=args.gt_path
+        # Ensure ground truth is in proper COCO format
+        try:
+            import sys
+            sys.path.append('lavis_tool')
+            from coco_format_converter import convert_gt_to_coco_format
+            
+            # Convert ground truth to proper COCO format if needed
+            converted_gt_path = convert_gt_to_coco_format(args.gt_path)
+            if converted_gt_path != args.gt_path:
+                print(f"Ground truth converted to: {converted_gt_path}")
+                registry.mapping["paths"]["coco_gt"] = converted_gt_path
+            else:
+                registry.mapping["paths"]["coco_gt"] = args.gt_path
+        except Exception as e:
+            print(f"Warning: Could not convert ground truth file: {e}")
+            print("Using original ground truth file (may cause errors if not in COCO format)")
+            registry.mapping["paths"]["coco_gt"] = args.gt_path
+    else:
+        registry.mapping["paths"]["coco_gt"] = ""
     init_distributed_mode(cfg.run_cfg)
 
     setup_seeds(cfg)
@@ -368,7 +427,8 @@ def main():
     setup_logger()
 
     cfg.pretty_print()
-    if cfg.config['datasets']=="nocaps":
+    dataset_name = list(cfg.config['datasets'].keys())[0]
+    if dataset_name == "nocaps":
         task = tasks.setup_task(cfg)
     else:
         task = CaptionTask.setup_task(cfg=cfg)
@@ -386,24 +446,39 @@ def main():
             normalize
         ]
     )
-    datasets = build(cfg, transform=transform)
+    # Pass custom paths to build function for adversarial image evaluation
+    datasets = build(cfg, transform=transform, 
+                    custom_image_path=args.image_path, 
+                    custom_json_path=args.json_path)
     # datasets = build(cfg, transform=None)
     # datasets = task.build_datasets(cfg)
 
 
+    print("Building model...")
     model = task.build_model(cfg)
+    print(f"Model built successfully: {type(model)}")
 
+    print("Creating runner...")
     runner = RunnerBase(
         cfg=cfg, job_id=job_id, task=task, model=model, datasets=datasets
     )
+    print("Runner created successfully")
 
-    output_dir = os.path.join(cfg.run_cfg["output_dir"], args.image_path[args.image_path.rfind("/") + 1:])
+    # Use the output_dir from args directly, or create a default one
+    if args.output_dir:
+        output_dir = args.output_dir
+    else:
+        # Fallback: create output directory based on image path
+        output_dir = os.path.join(cfg.run_cfg["output_dir"], args.image_path[args.image_path.rfind("/") + 1:])
+    
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
     registry.mapping["paths"]["output_dir"] = output_dir
     registry.mapping["paths"]["result_dir"] = output_dir
 
+    print("Starting evaluation...")
     runner.evaluate(skip_reload=True)
+    print("Evaluation completed")
 
 if __name__ == "__main__":
     main()

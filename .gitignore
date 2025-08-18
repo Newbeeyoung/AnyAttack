@@ -1,0 +1,7 @@
+checkpoints/
+json/
+outputs/
+results/
+*.pyc
+*.zip
+nohup.out
