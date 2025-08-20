@@ -65,7 +65,7 @@ Use the pretrained decoder to generate adversarial images:
 python generate_adv_img.py \
       --model_name "ViT-B/32" \
       --decoder_path "checkpoints/coco_cos.pt" \
-      --clean_image_path "/home/Dataset/Image_Classification/ILSVRC2012/val_jpg" \
+      --clean_image_path "/home/Dataset/Image_Classification/ILSVRC2012/val" \
       --target_caption "json/coco_caption_target.json" \
       --target_image_path "/home/yichenyu/Dataset/COCO" \
       --batch_size 25 \

@@ -38,16 +38,16 @@ if __name__ == '__main__':
             new_state_dict[name] = v
         decoder.load_state_dict(new_state_dict)
 
-    # imagenet_data = ImageFolder(args.clean_image_path, transform=eval_transform)
+    imagenet_data = ImageFolder(args.clean_image_path, transform=eval_transform)
     target_data = ImageTextDataset(args.target_caption, args.target_image_path, transform=eval_transform)
 
-    # data_loader_imagenet = torch.utils.data.DataLoader(imagenet_data, batch_size=args.batch_size, shuffle=False,
-    #                                                    num_workers=8)
+    data_loader_imagenet = torch.utils.data.DataLoader(imagenet_data, batch_size=args.batch_size, shuffle=False,
+                                                       num_workers=8)
     data_loader_target = torch.utils.data.DataLoader(target_data, batch_size=args.batch_size, shuffle=False,
                                                      num_workers=8)
 
-    data_loader_imagenet = torch.utils.data.DataLoader(target_data, batch_size=args.batch_size, shuffle=True,
-                                                    num_workers=8)
+    # data_loader_imagenet = torch.utils.data.DataLoader(target_data, batch_size=args.batch_size, shuffle=True,
+    #                                                 num_workers=8)
 
     adv_tensor = []
     img_id = 0
